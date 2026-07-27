@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "BassTreble": {
+      "commandName": "Project",
+      "workingDirectory": "."
+    }
+  }
+}
