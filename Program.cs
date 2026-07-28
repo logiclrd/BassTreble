@@ -67,6 +67,13 @@ class Program
 		void LogLevels()
 		{
 			Console.WriteLine("Bass: {0:+#0;-#0; 00} dB   Treble: {1:+#0;-#0; 00} dB", bassDBGain, trebleDBGain);
+
+			Console.Write("Gain: {0:###0.##}%    Clip: ", s_gain * 100.0);
+
+			if (s_clipOrder == 1)
+				Console.WriteLine("linear");
+			else
+				Console.WriteLine("order {0}", s_clipOrder);
 		}
 
 		LogLevels();
@@ -107,11 +114,18 @@ class Program
 
 					s_haveNewTrebleParams = false;
 					s_newTrebleParams.CalculateHighShelf(trebleDBGain);
-					Console.WriteLine(s_newTrebleParams);
 					s_haveNewTrebleParams = true;
 
 					break;
 				}
+
+				case 'q': s_gain /= 1.1; break;
+				case 'j': s_gain *= 1.1; break;
+
+				case '1': s_clipOrder = 1; break;
+				case '3': s_clipOrder = 3; break;
+				case '5': s_clipOrder = 5; break;
+				case '7': s_clipOrder = 7; break;
 
 				case (char)27:
 				{
@@ -133,6 +147,9 @@ class Program
 
 	static short s_leftOverRight;
 	static bool s_haveLeftOverRight;
+
+	static double s_gain = 1;
+	static int s_clipOrder = 1;
 
 	static void AudioCallback(nint userData, IntPtr stream, int additionalAmount, int totalAmount)
 	{
@@ -252,7 +269,7 @@ class Program
 		public IIRState StateLeft;
 		public IIRState StateRight;
 
-		public void ProcessSample(ref short left, ref short right)
+		public void ProcessSample(ref double left, ref double right)
 		{
 			double outputLeft = Params.B0 * left + StateLeft.W1;
 
@@ -292,8 +309,8 @@ class Program
 			StateRight.W1 = newW1;
 			StateRight.W2 = newW2;
 
-			left = (short)Math.Clamp(outputLeft, short.MinValue, short.MaxValue);
-			right = (short)Math.Clamp(outputRight, short.MinValue, short.MaxValue);
+			left = outputLeft;
+			right = outputRight;
 		}
 	}
 
@@ -306,7 +323,7 @@ class Program
 	static bool s_haveNewBassParams;
 	static bool s_haveNewTrebleParams;
 
-	static void GenerateSample(out short left, out short right)
+	static void GenerateSample(out short clampedLeft, out short clampedRight)
 	{
 		if (s_haveNewBassParams)
 		{
@@ -320,13 +337,45 @@ class Program
 			s_haveNewTrebleParams = false;
 		}
 
-		left = s_rawSample[s_playhead++];
-		right = s_rawSample[s_playhead++];
+		double left = s_rawSample[s_playhead++];
+		double right = s_rawSample[s_playhead++];
 
 		if (s_playhead >= s_rawSample.Length)
 			s_playhead = 0;
 
 		s_bassFilter.ProcessSample(ref left, ref right);
 		s_trebleFilter.ProcessSample(ref left, ref right);
+
+		left *= s_gain;
+		right *= s_gain;
+
+		clampedLeft = ClampOverdrive(left);
+		clampedRight = ClampOverdrive(right);
+	}
+
+	static short ClampOverdrive(double value)
+	{
+		if (s_clipOrder > 1)
+		{
+			value = value * (1.0 / 32767.0);
+
+			if (value > 1.0)
+				value = 1.0;
+			else if (value < -1.0)
+				value = -1.0;
+			else
+			{
+				double accum = value;
+
+				for (int i = 2; i < s_clipOrder; i++)
+					accum *= value;
+
+				value = (value - accum / s_clipOrder) * s_clipOrder / (s_clipOrder - 1);
+			}
+
+			value *= 32767.5 - 0.5;
+		}
+
+		return (short)Math.Clamp(value, short.MinValue, short.MaxValue);
 	}
 }
